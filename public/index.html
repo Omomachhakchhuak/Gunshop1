@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tactical Unicorn Checker</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0e17;
+            color: #e0e1dd;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 968px) { .container { grid-template-columns: 1fr; } }
+
+        .card {
+            background: rgba(255,255,255,0.04);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.06);
+        }
+
+        .card-header {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #ccd6f6;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .stat-item {
+            background: rgba(255,255,255,0.03);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.04);
+        }
+        .stat-item .number {
+            font-size: 28px;
+            font-weight: 700;
+        }
+        .stat-item .label {
+            font-size: 11px;
+            color: #778da9;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 4px;
+        }
+        .stat-item.approved .number { color: #2a9d8f; }
+        .stat-item.failed .number { color: #e63946; }
+        .stat-item.tested .number { color: #f4a261; }
+        .stat-item.total .number { color: #e0e1dd; }
+
+        /* Buttons */
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        .btn {
+            padding: 10px 24px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .btn:hover { transform: translateY(-1px); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+        .btn-start { background: #2a9d8f; color: #fff; }
+        .btn-start:hover { box-shadow: 0 4px 20px rgba(42,157,143,0.3); }
+        .btn-pause { background: #f4a261; color: #fff; }
+        .btn-pause:hover { box-shadow: 0 4px 20px rgba(244,162,97,0.3); }
+        .btn-stop { background: #e63946; color: #fff; }
+        .btn-stop:hover { box-shadow: 0 4px 20px rgba(230,57,70,0.3); }
+        .btn-clear { background: #495670; color: #fff; }
+        .btn-clear:hover { box-shadow: 0 4px 20px rgba(73,86,112,0.3); }
+
+        /* Textarea */
+        textarea {
+            width: 100%;
+            height: 200px;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 8px;
+            color: #ccd6f6;
+            padding: 12px;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+            resize: vertical;
+            margin-bottom: 12px;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #2a9d8f;
+        }
+
+        /* Logs */
+        .log-container {
+            height: 300px;
+            overflow-y: auto;
+            background: rgba(0,0,0,0.3);
+            border-radius: 8px;
+            padding: 12px;
+            font-family: 'Consolas', monospace;
+            font-size: 12px;
+            border: 1px solid rgba(255,255,255,0.04);
+        }
+        .log-container::-webkit-scrollbar { width: 4px; }
+        .log-container::-webkit-scrollbar-thumb { background: #2a9d8f; border-radius: 2px; }
+        .log-entry { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.02); }
+        .log-entry .time { color: #495670; margin-right: 10px; }
+        .log-entry.approved { color: #2a9d8f; }
+        .log-entry.declined { color: #e63946; }
+        .log-entry.info { color: #f4a261; }
+
+        /* Results List */
+        .results-container {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 10px;
+        }
+        .results-container::-webkit-scrollbar { width: 4px; }
+        .results-container::-webkit-scrollbar-thumb { background: #2a9d8f; border-radius: 2px; }
+
+        .result-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 12px;
+            margin-bottom: 4px;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.02);
+            font-family: 'Consolas', monospace;
+            font-size: 12px;
+            border-left: 3px solid transparent;
+        }
+        .result-item.approved { border-left-color: #2a9d8f; }
+        .result-item.declined { border-left-color: #e63946; }
+        .result-item .card-info { color: #ccd6f6; }
+        .result-item .status {
+            font-weight: 600;
+            padding: 2px 12px;
+            border-radius: 12px;
+            font-size: 10px;
+        }
+        .result-item .status.approved { background: rgba(42,157,143,0.15); color: #2a9d8f; }
+        .result-item .status.declined { background: rgba(230,57,70,0.15); color: #e63946; }
+        .result-item .msg { color: #778da9; font-size: 11px; }
+        .result-item .time { color: #495670; font-size: 10px; }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 12px;
+        }
+        .tab {
+            padding: 8px 20px;
+            background: none;
+            border: none;
+            color: #495670;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        .tab:hover { color: #ccd6f6; }
+        .tab.active { color: #2a9d8f; border-bottom-color: #2a9d8f; }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 14px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .status-badge.running { background: rgba(42,157,143,0.15); color: #2a9d8f; }
+        .status-badge.paused { background: rgba(244,162,97,0.15); color: #f4a261; }
+        .status-badge.stopped { background: rgba(73,86,112,0.15); color: #778da9; }
+
+        .copy-btn {
+            background: rgba(42,157,143,0.1);
+            border: 1px solid rgba(42,157,143,0.2);
+            color: #2a9d8f;
+            padding: 6px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .copy-btn:hover { background: rgba(42,157,143,0.2); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Left Column -->
+    <div class="card">
+        <div class="card-header">
+            <span>📋 Card List</span>
+            <span style="font-size:12px;color:#495670;">CC|MM|YY|CVV</span>
+        </div>
+
+        <textarea id="cardList" placeholder="Enter cards, one per line&#10;Example:&#10;4111111111111111|12|2028|123">4111111111111111|12|2028|123
+5555555555554444|12|2028|123
+378282246310005|12|2028|1234</textarea>
+
+        <div class="btn-group">
+            <button class="btn btn-start" id="btnStart">▶ START TEST</button>
+            <button class="btn btn-pause" id="btnPause" disabled>⏸ PAUSE</button>
+            <button class="btn btn-stop" id="btnStop" disabled>⏹ STOP</button>
+            <button class="btn btn-clear" id="btnClear">🗑 CLEAR</button>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-item approved">
+                <div class="number" id="statLive">0</div>
+                <div class="label">✅ APPROVED</div>
+            </div>
+            <div class="stat-item failed">
+                <div class="number" id="statDead">0</div>
+                <div class="label">❌ FAILED</div>
+            </div>
+            <div class="stat-item tested">
+                <div class="number" id="statTested">0</div>
+                <div class="label">🔍 TESTED</div>
+            </div>
+            <div class="stat-item total">
+                <div class="number" id="statTotal">0</div>
+                <div class="label">📊 TOTAL</div>
+            </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:14px;font-weight:600;">📝 Logs</span>
+            <span id="statusBadge" class="status-badge stopped">● STOPPED</span>
+        </div>
+
+        <div class="log-container" id="logContainer"></div>
+    </div>
+
+    <!-- Right Column -->
+    <div class="card">
+        <div class="card-header">
+            <span>📊 Results</span>
+            <button class="copy-btn" id="copyLive">📋 Copy LIVE Stream</button>
+        </div>
+
+        <div class="tabs">
+            <button class="tab active" data-tab="all">📋 All</button>
+            <button class="tab" data-tab="live">✅ Live Only</button>
+        </div>
+
+        <div class="results-container" id="resultsContainer"></div>
+    </div>
+</div>
+
+<script>
+    const socket = io();
+    let results = [];
+    let liveCards = [];
+    let isRunning = false;
+    let isPaused = false;
+    let currentTab = 'all';
+
+    // DOM elements
+    const cardList = document.getElementById('cardList');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnStop = document.getElementById('btnStop');
+    const btnClear = document.getElementById('btnClear');
+    const btnCopyLive = document.getElementById('copyLive');
+    const logContainer = document.getElementById('logContainer');
+    const resultsContainer = document.getElementById('resultsContainer');
+    const statusBadge = document.getElementById('statusBadge');
+
+    const statLive = document.getElementById('statLive');
+    const statDead = document.getElementById('statDead');
+    const statTested = document.getElementById('statTested');
+    const statTotal = document.getElementById('statTotal');
+
+    // ===== TABS =====
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', function() {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            currentTab = this.dataset.tab;
+            renderResults();
+        });
+    });
+
+    // ===== LOG =====
+    function addLog(message, type = 'info') {
+        const time = new Date().toLocaleTimeString();
+        const entry = document.createElement('div');
+        entry.className = `log-entry ${type}`;
+        entry.innerHTML = `<span class="time">${time}</span> ${message}`;
+        logContainer.appendChild(entry);
+        logContainer.scrollTop = logContainer.scrollHeight;
+        // Keep only last 500 lines
+        while (logContainer.children.length > 500) {
+            logContainer.removeChild(logContainer.firstChild);
+        }
+    }
+
+    // ===== RENDER RESULTS =====
+    function renderResults() {
+        let filtered = results;
+        if (currentTab === 'live') {
+            filtered = results.filter(r => r.status === true);
+        }
+
+        if (filtered.length === 0) {
+            resultsContainer.innerHTML = `
+                <div style="text-align:center;padding:40px;color:#495670;font-size:14px;">
+                    📭 No ${currentTab === 'all' ? 'results' : 'approved'} cards yet
+                </div>
+            `;
+            return;
+        }
+
+        resultsContainer.innerHTML = filtered.map(r => `
+            <div class="result-item ${r.status ? 'approved' : 'declined'}">
+                <span class="card-info">${r.card}</span>
+                <span class="status ${r.status ? 'approved' : 'declined'}">${r.status ? '✅ LIVE' : '❌ DEAD'}</span>
+                <span class="msg">${r.message || ''}</span>
+                <span class="time">${r.time || ''}</span>
+            </div>
+        `).join('');
+    }
+
+    // ===== UPDATE STATS =====
+    function updateStats(stats) {
+        statLive.textContent = stats.live || 0;
+        statDead.textContent = stats.dead || 0;
+        statTested.textContent = stats.tested || 0;
+        statTotal.textContent = stats.total || 0;
+        isRunning = stats.isRunning || false;
+        isPaused = stats.isPaused || false;
+
+        btnStart.disabled = isRunning;
+        btnPause.disabled = !isRunning;
+        btnPause.textContent = isPaused ? '▶ RESUME' : '⏸ PAUSE';
+        btnStop.disabled = !isRunning;
+
+        if (isRunning) {
+            statusBadge.className = `status-badge ${isPaused ? 'paused' : 'running'}`;
+            statusBadge.textContent = isPaused ? '⏸ PAUSED' : '▶ RUNNING';
+        } else {
+            statusBadge.className = 'status-badge stopped';
+            statusBadge.textContent = '● STOPPED';
+        }
+    }
+
+    // ===== SOCKET EVENTS =====
+    socket.on('log', (message) => {
+        let type = 'info';
+        if (message.includes('✅') || message.includes('APPROVED')) type = 'approved';
+        else if (message.includes('❌') || message.includes('Declined')) type = 'declined';
+        addLog(message, type);
+    });
+
+    socket.on('stats', updateStats);
+
+    socket.on('results', (data) => {
+        results = data || [];
+        renderResults();
+    });
+
+    socket.on('liveCards', (data) => {
+        liveCards = data || [];
+    });
+
+    // ===== START =====
+    btnStart.addEventListener('click', () => {
+        const cards = cardList.value.split('\n')
+            .map(line => line.trim())
+            .filter(line => line !== '');
+        
+        if (cards.length === 0) {
+            addLog('❌ Please enter at least one card', 'declined');
+            return;
+        }
+
+        addLog(`🚀 Starting test with ${cards.length} cards...`, 'info');
+        socket.emit('start', { cards: cards });
+        logContainer.scrollTop = logContainer.scrollHeight;
+    });
+
+    // ===== PAUSE =====
+    btnPause.addEventListener('click', () => {
+        socket.emit('pause');
+    });
+
+    // ===== STOP =====
+    btnStop.addEventListener('click', () => {
+        socket.emit('stop');
+        addLog('⏹ Stopped by user', 'info');
+    });
+
+    // ===== CLEAR =====
+    btnClear.addEventListener('click', () => {
+        socket.emit('clear');
+        logContainer.innerHTML = '';
+        resultsContainer.innerHTML = `
+            <div style="text-align:center;padding:40px;color:#495670;font-size:14px;">
+                📭 No results yet
+            </div>
+        `;
+        addLog('🗑️ Cleared all data', 'info');
+    });
+
+    // ===== COPY LIVE =====
+    btnCopyLive.addEventListener('click', () => {
+        if (liveCards.length === 0) {
+            addLog('⚠️ No live cards to copy', 'info');
+            return;
+        }
+        const text = liveCards.join('\n');
+        navigator.clipboard.writeText(text).then(() => {
+            addLog(`📋 Copied ${liveCards.length} live cards to clipboard!`, 'approved');
+        }).catch(() => {
+            // Fallback
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            addLog(`📋 Copied ${liveCards.length} live cards!`, 'approved');
+        });
+    });
+
+    // ===== INIT =====
+    addLog('🦄 Tactical Unicorn Checker ready', 'info');
+    addLog('📋 Enter cards and click START', 'info');
+</script>
+
+</body>
+</html>
